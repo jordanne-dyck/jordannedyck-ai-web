@@ -28,7 +28,7 @@ import { withCiteReminder } from '@/lib/cite-reminder';
 import { keepSignedTurns, signTurn } from '@/lib/turn-signature';
 import { fileCount, type TraceData } from '@/lib/trace';
 import type { ChatUIMessage, RetrievalData } from '@/lib/chat-message';
-import { engineEvents, type EngineDone, type EngineMeta } from '@/lib/answer-engine';
+import { engineEvents, fetchEngine, type EngineDone, type EngineMeta } from '@/lib/answer-engine';
 
 const MODEL = 'gpt-4o';
 
@@ -744,14 +744,18 @@ function answerFromEngine(ctx: {
 
         let response: Response;
         try {
-          response = await fetch(`${backendUrl()}/chat`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              messages, timeline_shown: ctx.timelineShown, story_shown: ctx.storyShown, project: ctx.project,
-            }),
-            signal: AbortSignal.timeout(ENGINE_TIMEOUT_MS),
-          });
+          response = await fetchEngine(
+            () =>
+              fetch(`${backendUrl()}/chat`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  messages, timeline_shown: ctx.timelineShown, story_shown: ctx.storyShown, project: ctx.project,
+                }),
+                signal: AbortSignal.timeout(ENGINE_TIMEOUT_MS),
+              }),
+            (error) => console.warn('Answer engine: stale socket, retrying once:', error),
+          );
         } catch (error) {
           console.error('Answer engine error:', error);
           return fail(`engine: ${error instanceof Error ? error.name : 'error'}`, 'The answer failed.');

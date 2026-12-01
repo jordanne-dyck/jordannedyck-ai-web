@@ -48,3 +48,43 @@ test('a delta carrying newlines stays one event', async () => {
   assert.equal(events.length, 1);
   assert.equal(events[0].delta, 'a\n\n{{timeline}}\n\nb');
 });
+
+// A stale keep-alive socket after a backend rollout: retry once, nothing else.
+import { fetchEngine, isStaleSocket } from '../lib/answer-engine.ts';
+
+const staleError = () => {
+  const cause = Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' });
+  return new TypeError('fetch failed', { cause });
+};
+
+test('isStaleSocket: matches the undici socket error, not others', () => {
+  assert.equal(isStaleSocket(staleError()), true);
+  assert.equal(isStaleSocket(new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code: 'ECONNREFUSED' }) })), false);
+  assert.equal(isStaleSocket(new DOMException('timed out', 'TimeoutError')), false);
+  assert.equal(isStaleSocket(new TypeError('fetch failed')), false);
+});
+
+test('fetchEngine: a stale socket is retried once and the second answer used', async () => {
+  let calls = 0, retried = 0;
+  const res = await fetchEngine(async () => {
+    calls++;
+    if (calls === 1) throw staleError();
+    return new Response('ok');
+  }, () => retried++);
+  assert.equal(calls, 2);
+  assert.equal(retried, 1);
+  assert.equal(await res.text(), 'ok');
+});
+
+test('fetchEngine: a second stale socket fails, with no third try', async () => {
+  let calls = 0;
+  await assert.rejects(fetchEngine(async () => { calls++; throw staleError(); }), TypeError);
+  assert.equal(calls, 2);
+});
+
+test('fetchEngine: other errors are not retried', async () => {
+  let calls = 0;
+  const refused = new TypeError('fetch failed', { cause: Object.assign(new Error('refused'), { code: 'ECONNREFUSED' }) });
+  await assert.rejects(fetchEngine(async () => { calls++; throw refused; }), refused);
+  assert.equal(calls, 1);
+});
