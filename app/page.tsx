@@ -198,6 +198,9 @@ function fitSpacer(log: HTMLElement, spacer: HTMLElement, composer: HTMLElement,
 export default function Home() {
   // When the current answer was requested, for stream_completed/abandoned timing.
   const sentAt = useRef<number | null>(null);
+  // The last question's body, sent again by Retry so a retried question keeps
+  // its source, project and what the page had already shown.
+  const lastBody = useRef<Record<string, unknown>>({});
 
   const [input, setInput] = useState('');
   const { messages, status, sendMessage, error, regenerate } = useChat<ChatUIMessage>({
@@ -278,7 +281,13 @@ export default function Home() {
   const retry = () => {
     track({ name: 'answer_retried', props: {} });
     sentAt.current = now();
-    regenerate({ body: { clientId: clientId() } });
+    regenerate({ body: { ...lastBody.current, clientId: clientId() } });
+  };
+  // Every question goes through here, so Retry can resend the same body.
+  // `clientId` joins the row to its PostHog session.
+  const send = (text: string, body: Record<string, unknown>) => {
+    lastBody.current = body;
+    sendMessage({ text }, { body: { ...body, clientId: clientId() } });
   };
 
   // Name block: a different cat on every visit, the name fitted to the width,
@@ -338,7 +347,7 @@ export default function Home() {
     sentAt.current = now();
     // `source` lets the dashboard count button questions (site-monitoring plan, 2026-10-14).
     // `clientId` joins the row to its PostHog session (Phase 2).
-    sendMessage({ text: prompt }, { body: { source: 'button', clientId: clientId(), timelineShown: !!timelineMsg, storyShown: !!storyMsg } });
+    send(prompt, { source: 'button', timelineShown: !!timelineMsg, storyShown: !!storyMsg });
   };
 
   // The timeline shows under the first answer on the page that carries it.
@@ -369,7 +378,7 @@ export default function Home() {
     track({ name: 'message_sent', props: { source: 'project' } });
     sentAt.current = now();
     // `project` lets the ai-resume card's "How did she build it?" open the build story.
-    sendMessage({ text: question }, { body: { source: 'button', clientId: clientId(), timelineShown: !!timelineMsg, storyShown: !!storyMsg, project: project.slug } });
+    send(question, { source: 'button', timelineShown: !!timelineMsg, storyShown: !!storyMsg, project: project.slug });
   };
 
   // The cats stand in until the first words of the answer arrive. The
@@ -659,7 +668,7 @@ export default function Home() {
               if (isLoading || !input.trim()) return;
               track({ name: 'message_sent', props: { source: 'typed' } });
               sentAt.current = now();
-              sendMessage({ text: input }, { body: { source: 'typed', clientId: clientId(), timelineShown: !!timelineMsg, storyShown: !!storyMsg } });
+              send(input, { source: 'typed', timelineShown: !!timelineMsg, storyShown: !!storyMsg });
               setInput('');
             }}
             aria-label="Chat with AI assistant"

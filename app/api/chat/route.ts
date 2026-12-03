@@ -28,7 +28,7 @@ import { withCiteReminder } from '@/lib/cite-reminder';
 import { keepSignedTurns, signTurn } from '@/lib/turn-signature';
 import { fileCount, type TraceData } from '@/lib/trace';
 import type { ChatUIMessage, RetrievalData } from '@/lib/chat-message';
-import { engineEvents, type EngineDone, type EngineMeta } from '@/lib/answer-engine';
+import { engineEvents, fetchEngine, type EngineDone, type EngineMeta } from '@/lib/answer-engine';
 
 const MODEL = 'gpt-4o';
 
@@ -518,8 +518,13 @@ export async function POST(req: NextRequest) {
         writer.write({ type: 'data-index', data: { index_version: meta.indexVersion }, transient: true });
         // Resolved once onFinish has written its parts, or the call failed.
         // The finish part is sent after it, so the event id is never late.
+        let isSettled = false;
         let settle = () => {};
-        const settled = new Promise<void>((resolve) => { settle = resolve; });
+        const settled = new Promise<void>((resolve) => { settle = () => { isSettled = true; resolve(); }; });
+        // Set once the failure row is written. A mid-stream provider error
+        // calls onError and then still calls onEnd, which must not write a
+        // second, "successful" row with the partial text.
+        let failed = false;
         // The answer with its [chunk-id] citations, which the visitor's stream
         // and onFinish's `text` no longer carry.
         const cited = { raw: '' };
@@ -547,6 +552,7 @@ export async function POST(req: NextRequest) {
           onEnd: async ({ text: streamed, usage }) => {
             firstChunk.clear();
             try {
+              if (failed) return;
               // The timeline and story placeholders are for the page only. The
               // model can still copy one from an earlier fixed lead in the history.
               const text = withoutStoryMarker(withoutTimelineMarker(streamed));
@@ -642,6 +648,7 @@ export async function POST(req: NextRequest) {
           },
           onError: async ({ error }) => {
             firstChunk.clear();
+            failed = true;
             await logFailure(error);
             settle();
           },
@@ -649,6 +656,7 @@ export async function POST(req: NextRequest) {
           // an error part; this one puts the visitor's page in its error state.
           onAbort: async () => {
             firstChunk.clear();
+            failed = true;
             writer.write({ type: 'error', errorText: 'The answer timed out.' });
             await logFailure(new Error('timeout'));
             settle();
@@ -656,7 +664,21 @@ export async function POST(req: NextRequest) {
         });
 
         writer.merge(toUIMessageStream({ stream: result.stream, sendStart: false, sendFinish: false }));
-        await settled;
+        // A provider stream that closes with no parts rejects finishReason
+        // without calling onEnd, onError or onAbort, so settled would never
+        // resolve and the visitor would wait on the loader. Only a rejection
+        // ends this wait early: a resolved finishReason can come before onEnd
+        // has written its parts.
+        const rejected = result.finishReason.then(() => new Promise<void>(() => {}), () => {});
+        await Promise.race([settled, rejected]);
+        // A normal error also rejects it; give onError time to settle first.
+        if (!isSettled) await Promise.race([settled, new Promise((r) => setTimeout(r, 1000))]);
+        if (!isSettled) {
+          firstChunk.clear();
+          failed = true;
+          writer.write({ type: 'error', errorText: 'The answer failed.' });
+          await logFailure(new Error('model stream closed with no parts'));
+        }
         writer.write({ type: 'finish' });
       },
     });
@@ -744,7 +766,8 @@ function answerFromEngine(ctx: {
 
         let response: Response;
         try {
-          response = await fetch(`${backendUrl()}/chat`, {
+          // Retried once on a stale keep-alive socket (a restarted backend pod).
+          response = await fetchEngine(`${backendUrl()}/chat`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
