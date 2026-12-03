@@ -7,7 +7,8 @@ import {
   getButtonUsage,
   getTopicsByWeek,
 } from '@/lib/queries';
-import { checkHealth } from '@/lib/health';
+import { getHealthSnapshot } from '@/lib/health';
+import { cachedFor } from '@/lib/ttl-cache';
 import { StatCard } from './components/StatCard';
 import { HourlyChart } from './components/HourlyChart';
 import { DailyCostChart } from './components/DailyCostChart';
@@ -28,19 +29,47 @@ const fmtS = (ms: number | null) =>
   ms == null ? '—' : `${(ms / 1000).toFixed(ms < 1000 ? 2 : 1)} s`;
 const pct = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : '—');
 
+// The aggregates behind this public page, run at most once a minute per pod
+// rather than on every view. getPublicQuality keeps its own 5 minutes.
+const AGGREGATES_TTL_MS = 60_000;
+const loadAggregates = () =>
+  cachedFor('dashboard:aggregates', AGGREGATES_TTL_MS, async () => {
+    const [stats, hourly, daily, retrieval, timing, buttons, topics] = await Promise.all([
+      getDashboardStats(),
+      getHourlyHistogram(),
+      getDailyTrend(30),
+      getRetrievalQuality(30),
+      getTimingSplit(30),
+      getButtonUsage(30),
+      getTopicsByWeek(8),
+    ]);
+    return { stats, hourly, daily, retrieval, timing, buttons, topics };
+  });
+
 export default async function DashboardPage() {
-  const [stats, hourly, daily, retrieval, timing, buttons, topics, health, quality] = await Promise.all([
-    getDashboardStats(),
-    getHourlyHistogram(),
-    getDailyTrend(30),
-    getRetrievalQuality(30),
-    getTimingSplit(30),
-    getButtonUsage(30),
-    getTopicsByWeek(8),
-    checkHealth(),
+  // Without a database (local runs) there is nothing to aggregate. Every other
+  // reader guards the same way, rather than letting the pool throw a 500.
+  if (!process.env.DATABASE_URL) {
+    const { health, checkedAt } = await getHealthSnapshot();
+    return (
+      <main className="min-h-screen bg-zinc-950 text-zinc-100">
+        <div className="mx-auto max-w-6xl px-6 py-10">
+          <h1 className="mb-8 text-3xl font-semibold tracking-tight">
+            jordannedyck.com — chatbot observability
+          </h1>
+          <HealthPanel health={health} checkedAt={checkedAt.toISOString().slice(11, 19)} />
+          <p className="text-sm text-zinc-400">No database is configured, so there are no metrics to show.</p>
+        </div>
+      </main>
+    );
+  }
+  const [{ stats, hourly, daily, retrieval, timing, buttons, topics }, snapshot, quality] = await Promise.all([
+    loadAggregates(),
+    getHealthSnapshot(),
     getPublicQuality(),
   ]);
-  const checkedAt = new Date().toISOString().slice(11, 19);
+  const { health } = snapshot;
+  const checkedAt = snapshot.checkedAt.toISOString().slice(11, 19);
   // Width of the "search" part of the time-to-first-word bar.
   const searchShare =
     timing.medianSearchMs != null && timing.medianFirstWordMs

@@ -111,7 +111,9 @@ const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const PAGE_LABEL: Record<string, string> = { '/': 'Home', '/about': 'About', '/dashboard': 'Dashboard', '/other': 'Other page' };
 
 const SOURCE_HOSTS: [RegExp, string][] = [
-  [/(^|\.)linkedin\.com$|^lnkd\.in$/, 'LinkedIn'],
+  // com.linkedin.android: the LinkedIn Android app sends the referrer
+  // android-app://com.linkedin.android, so that is the stored host.
+  [/(^|\.)linkedin\.com$|^lnkd\.in$|^com\.linkedin\.android$/, 'LinkedIn'],
   [/(^|\.)google\.[a-z.]+$/, 'Google'],
   [/(^|\.)(bing\.com|duckduckgo\.com|search\.yahoo\.com|ecosia\.org|kagi\.com)$/, 'Other search'],
   [/(^|\.)github\.com$/, 'GitHub'],
