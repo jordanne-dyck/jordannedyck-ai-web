@@ -1,5 +1,5 @@
 // A small in-memory cache for work that public URLs would otherwise repeat on
-// every hit: the health checks and the public dashboard's aggregates (JOA.40).
+// every hit: the health checks and the public dashboard's aggregates.
 // One entry per key, per process. Concurrent callers share the same pending
 // promise. A rejected promise is dropped, so the next call retries.
 // The store sits on globalThis so a route handler and a page, which Next may

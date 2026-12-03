@@ -5,8 +5,8 @@ import { safeEqual } from './safe-equal';
 // The server rejects it 12 hours after issue, whatever the browser does with
 // maxAge, so a copied cookie stops working on its own. Rotating
 // DASHBOARD_ADMIN_PASSWORD still invalidates every cookie at once.
-// Before 2026-12 the cookie was HMAC(password, 'admin-ok') with no time in it
-// (JOA.14); those cookies fail to parse, so each holder logs in once more.
+// Before 2026-12 the cookie was HMAC(password, 'admin-ok') with no time in it.
+// Those cookies fail to parse, so each holder logs in once more.
 export const ADMIN_TOKEN_MAX_AGE_S = 60 * 60 * 12;
 // Allowance for a clock that runs slightly behind the one that issued it.
 const SKEW_MS = 60_000;

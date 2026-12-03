@@ -30,7 +30,7 @@ const fmtS = (ms: number | null) =>
 const pct = (n: number, of: number) => (of ? `${Math.round((n / of) * 100)}%` : '—');
 
 // The aggregates behind this public page, run at most once a minute per pod
-// rather than on every view (JOA.40). getPublicQuality keeps its own 5 minutes.
+// rather than on every view. getPublicQuality keeps its own 5 minutes.
 const AGGREGATES_TTL_MS = 60_000;
 const loadAggregates = () =>
   cachedFor('dashboard:aggregates', AGGREGATES_TTL_MS, async () => {

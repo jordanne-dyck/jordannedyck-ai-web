@@ -29,7 +29,7 @@ test('a fresh token verifies, and two logins get different cookies', () => {
   assert.notEqual(a, issueAdminToken(PW, T + 1000));
 });
 
-test('the server rejects a token 12 hours after issue (JOA.14)', () => {
+test('the server rejects a token 12 hours after issue', () => {
   const t = issueAdminToken(PW, T);
   assert.equal(ADMIN_TOKEN_MAX_AGE_S, 12 * 3600);
   assert.equal(verifyAdminToken(t, PW, T + 12 * HOUR), true);
