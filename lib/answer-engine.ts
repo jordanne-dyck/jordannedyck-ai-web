@@ -83,3 +83,34 @@ export async function* engineEvents(body: ReadableStream<Uint8Array>): AsyncGene
     if (done) return;
   }
 }
+
+// A pooled keep-alive socket to a backend pod that has since gone (a rollout
+// or restart) fails the next request before any response arrives: undici's
+// "fetch failed", caused by "other side closed" (UND_ERR_SOCKET) or a reset.
+// Seen on dev 2026-11-10 and 2026-11-16 (R-20261110-02, R-20261116-05).
+const STALE_SOCKET_CODES = new Set(['UND_ERR_SOCKET', 'ECONNRESET']);
+
+export function isStaleSocket(error: unknown): boolean {
+  if (!(error instanceof TypeError)) return false;
+  const cause = (error as { cause?: { code?: unknown } }).cause;
+  return typeof cause?.code === 'string' && STALE_SOCKET_CODES.has(cause.code);
+}
+
+// POST to the engine, retried once if the first try hit a stale socket. Only
+// the request itself is retried: once a response has arrived, nothing has
+// reached the visitor yet either, but a failure while reading the body is the
+// caller's. A timeout or abort is never retried. `init.body` must be
+// re-sendable (a string), and its signal covers both tries.
+export async function fetchEngine(
+  url: string,
+  init: RequestInit,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Response> {
+  try {
+    return await fetchImpl(url, init);
+  } catch (error) {
+    if (!isStaleSocket(error) || init.signal?.aborted) throw error;
+    console.warn('Answer engine: retried after stale socket:', (error as { cause?: { code?: string } }).cause?.code);
+    return fetchImpl(url, init);
+  }
+}
