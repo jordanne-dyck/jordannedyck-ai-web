@@ -67,6 +67,41 @@ export type EngineEvent =
   // reason is for the log; message is what the visitor sees.
   | { type: 'error'; reason: string; message: string };
 
+// Node's fetch keeps sockets to the backend open between requests. After a
+// backend rollout the next request can go out on a socket to the old pod,
+// which is gone: fetch rejects with "other side closed" before any response.
+// Seen on dev 2026-11-10 and 2026-11-16.
+const STALE_SOCKET_CODES = new Set(['UND_ERR_SOCKET', 'UND_ERR_CLOSED', 'ECONNRESET']);
+
+export function isStaleSocket(error: unknown): boolean {
+  if (!(error instanceof TypeError)) return false;
+  const cause = (error as { cause?: { code?: unknown; message?: unknown } }).cause;
+  if (!cause) return false;
+  return (
+    (typeof cause.code === 'string' && STALE_SOCKET_CODES.has(cause.code)) ||
+    (typeof cause.message === 'string' && cause.message.includes('other side closed'))
+  );
+}
+
+// Sends the /chat request, and sends it once more if the first try failed on
+// a stale socket. fetch rejects before any response, so nothing from the first
+// try reaches the visitor; they see one answer. A gone pod never ran the
+// request; a reset on a live one may have, which at worst costs one extra
+// model call. Any other failure (timeout, connection refused) is thrown as
+// before.
+export async function fetchEngine(
+  send: () => Promise<Response>,
+  onRetry: (error: unknown) => void = () => {},
+): Promise<Response> {
+  try {
+    return await send();
+  } catch (error) {
+    if (!isStaleSocket(error)) throw error;
+    onRetry(error);
+    return send();
+  }
+}
+
 // The events in a /chat response body, one per line, as they arrive.
 export async function* engineEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<EngineEvent> {
   const reader = body.getReader();
