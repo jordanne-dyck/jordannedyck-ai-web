@@ -20,7 +20,13 @@ export default async function SessionPage({
     return <LoginForm error={null} />;
   }
   const { id } = await params;
-  const sessionId = decodeURIComponent(id);
+  // Next 16 hands the param over still percent-encoded (checked 2026-12-03:
+  // /x/a%25b arrives as "a%25b"), so decode it once. A malformed escape such
+  // as "%zz" throws a URIError; use the raw id then rather than a 500.
+  let sessionId = id;
+  try {
+    sessionId = decodeURIComponent(id);
+  } catch {}
   const sp = await searchParams;
 
   const rows = await getSessionEvents(sessionId);

@@ -1,9 +1,9 @@
 import type { Health } from '@/lib/health';
 import type { KeyStatus } from '@/lib/monitor';
 
-// Live health, run when the page loads: the same checks as /api/health, which
-// is already public, so this shows nothing new. The OpenAI key check is cached
-// for 60 seconds (lib/monitor.ts), so a busy page cannot flood OpenAI.
+// Health: the same checks and the same 60-second cache as /api/health
+// (lib/health.ts), which is already public, so this shows nothing new.
+// checkedAt is when the checks last ran, not when the page loaded.
 export function HealthPanel({ health, checkedAt }: { health: Health; checkedAt: string }) {
   const keyText: Record<KeyStatus, string> = {
     ok: 'key ok · models available',
@@ -50,7 +50,7 @@ export function HealthPanel({ health, checkedAt }: { health: Health; checkedAt: 
       <div className="col-span-2 text-xs text-zinc-500 lg:col-span-1 lg:text-right">
         checked {checkedAt} UTC
         <br />
-        on page load
+        at most once a minute
       </div>
     </section>
   );

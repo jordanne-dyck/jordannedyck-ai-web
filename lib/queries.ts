@@ -18,6 +18,10 @@ import { gapAdmitted } from './eval-checks';
 // flags.label_cost_usd rather than cost_usd, so cost_usd stays the chat cost.
 const TOTAL_COST = `(COALESCE(cost_usd, 0) + COALESCE((flags->>'label_cost_usd')::NUMERIC, 0))`;
 
+// Start of today in UTC. CURRENT_DATE would follow the database session's
+// timezone; the monthly spend window below is pinned to UTC, so "today" is too.
+const TODAY_UTC = `date_trunc('day', NOW(), 'UTC')`;
+
 export type DashboardStats = {
   requestsToday: number;
   sessionsToday: number;
@@ -41,15 +45,15 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     p95_latency_ms: string | null;
   }>(
     `SELECT
-       COUNT(*) FILTER (WHERE created_at >= CURRENT_DATE) AS requests_today,
-       COUNT(DISTINCT session_id) FILTER (WHERE created_at >= CURRENT_DATE) AS sessions_today,
-       COUNT(*) FILTER (WHERE created_at >= CURRENT_DATE AND rate_limited = TRUE) AS rate_limited_today,
-       COUNT(*) FILTER (WHERE created_at >= CURRENT_DATE AND error IS NOT NULL AND rate_limited = FALSE) AS errors_today,
-       COALESCE(SUM(${TOTAL_COST}) FILTER (WHERE created_at >= CURRENT_DATE), 0) AS spend_today,
+       COUNT(*) FILTER (WHERE created_at >= ${TODAY_UTC}) AS requests_today,
+       COUNT(DISTINCT session_id) FILTER (WHERE created_at >= ${TODAY_UTC}) AS sessions_today,
+       COUNT(*) FILTER (WHERE created_at >= ${TODAY_UTC} AND rate_limited = TRUE) AS rate_limited_today,
+       COUNT(*) FILTER (WHERE created_at >= ${TODAY_UTC} AND error IS NOT NULL AND rate_limited = FALSE) AS errors_today,
+       COALESCE(SUM(${TOTAL_COST}) FILTER (WHERE created_at >= ${TODAY_UTC}), 0) AS spend_today,
        COALESCE(SUM(${TOTAL_COST}), 0) AS spend_total,
-       AVG(latency_ms) FILTER (WHERE created_at >= CURRENT_DATE AND error IS NULL) AS avg_latency_ms,
+       AVG(latency_ms) FILTER (WHERE created_at >= ${TODAY_UTC} AND error IS NULL) AS avg_latency_ms,
        PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY latency_ms)
-         FILTER (WHERE created_at >= CURRENT_DATE AND error IS NULL) AS p95_latency_ms
+         FILTER (WHERE created_at >= ${TODAY_UTC} AND error IS NULL) AS p95_latency_ms
      FROM chat_events
      WHERE is_synthetic = FALSE`,
   );
@@ -757,6 +761,31 @@ export async function getSessionEvents(sessionId: string): Promise<EventRow[]> {
   return rows.map(toEventRow);
 }
 
+// getSessionEvents for many sessions in one round trip, keyed by session id.
+// Same order and the same 1,000-row cap per session.
+export async function getEventsForSessions(sessionIds: string[]): Promise<Map<string, EventRow[]>> {
+  const out = new Map<string, EventRow[]>();
+  if (sessionIds.length === 0) return out;
+  const { rows } = await pool.query<EventDbRow>(
+    `SELECT ${EVENT_COLUMNS}
+       FROM (
+         SELECT *, ROW_NUMBER() OVER (PARTITION BY session_id ORDER BY created_at ASC) AS rn
+           FROM chat_events
+           WHERE session_id = ANY($1::text[])
+       ) s
+       WHERE rn <= 1000
+       ORDER BY session_id, created_at ASC`,
+    [[...new Set(sessionIds)]],
+  );
+  for (const raw of rows) {
+    const row = toEventRow(raw);
+    const list = out.get(row.sessionId);
+    if (list) list.push(row);
+    else out.set(row.sessionId, [row]);
+  }
+  return out;
+}
+
 // ── What to fix ──────────────────────────────────────────────────────────────
 
 export type FixItem = {
@@ -1162,10 +1191,16 @@ export async function getEvalCandidates(days = 30): Promise<EvalCandidate[]> {
     g.rephrasedAs.push(...(nextQuestion.get(row.id) ?? []));
   }
 
+  // Follow-ups need the turns before them. One query for every session
+  // involved, not one per group.
+  const isFollowUp = (r: EventRow) => r.turnIndex != null && r.turnIndex > 1;
+  const sessions = await getEventsForSessions(
+    [...groups.values()].filter((g) => isFollowUp(g.latestRow)).map((g) => g.latestRow.sessionId),
+  );
   const out: EvalCandidate[] = [];
   for (const { latestRow, ...c } of groups.values()) {
-    if (latestRow.turnIndex != null && latestRow.turnIndex > 1) {
-      const convo = splitConversations(await getSessionEvents(latestRow.sessionId)).find((cv) =>
+    if (isFollowUp(latestRow)) {
+      const convo = splitConversations(sessions.get(latestRow.sessionId) ?? []).find((cv) =>
         cv.turns.some((t) => t.id === latestRow.id),
       );
       const before = convo ? convo.turns.slice(0, convo.turns.findIndex((t) => t.id === latestRow.id)) : [];

@@ -1,6 +1,7 @@
 import { pool } from './db';
 import { backendUrl } from './backend';
 import { checkOpenAiKey, type KeyStatus } from './monitor';
+import { cachedFor } from './ttl-cache';
 
 // The checks behind GET /api/health and the health panel on /dashboard.
 // Moved out of app/api/health/route.ts on 2026-10-14 so both use one copy.
@@ -49,8 +50,25 @@ export async function checkBackend(): Promise<BackendHealth> {
   }
 }
 
-export async function checkHealth(): Promise<Health> {
+async function runChecks(): Promise<Health> {
   const [db, openai, backend] = await Promise.all([checkDb(), checkOpenAiKey(), checkBackend()]);
   const ok = db && openai === 'ok' && backend.ok && backend.openai === 'ok';
   return { ok, db, openai, backend };
+}
+
+// /api/health and /dashboard are public, so the checks (SELECT 1 and a call
+// to the backend) run at most once a minute per pod, whatever the traffic.
+// A failure is cached too, so the result can lag a recovery by up to 60 s.
+export const HEALTH_TTL_MS = 60_000;
+
+// The cached result and when its checks ran (for the dashboard's "checked at").
+export function getHealthSnapshot(): Promise<{ health: Health; checkedAt: Date }> {
+  return cachedFor('health', HEALTH_TTL_MS, async () => {
+    const checkedAt = new Date();
+    return { health: await runChecks(), checkedAt };
+  });
+}
+
+export async function checkHealth(): Promise<Health> {
+  return (await getHealthSnapshot()).health;
 }

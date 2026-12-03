@@ -4,7 +4,7 @@
 // every click or page short of that.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildTrafficReport, DAY_MS } from '../lib/traffic-report.ts';
+import { buildTrafficReport, sourceOf, DAY_MS } from '../lib/traffic-report.ts';
 import { trafficInsights } from '../lib/traffic-insights.ts';
 import { SITE_EVENTS, cleanProps } from '../lib/visit.ts';
 
@@ -239,4 +239,12 @@ test('insights: one form send is too few to compare conversations with single an
     trafficInsights(report({ chats, leads })).map((i) => i.headline).filter((h) => h.startsWith('Conversations reach out'));
   assert.deepEqual(compared([lead('m0')]), []);
   assert.deepEqual(compared([lead('m0'), lead('m1'), lead('m2')]), ['Conversations reach out 30%, single answers 0%']);
+});
+
+test('the LinkedIn Android app counts as LinkedIn, not its own source (2026-11-21)', () => {
+  assert.equal(sourceOf(null, 'com.linkedin.android'), 'LinkedIn');
+  assert.equal(sourceOf(null, 'www.linkedin.com'), 'LinkedIn');
+  assert.equal(sourceOf(null, 'lnkd.in'), 'LinkedIn');
+  // Anchored: a lookalike host stays its own source.
+  assert.equal(sourceOf(null, 'com.linkedin.android.evil.example'), 'com.linkedin.android.evil.example');
 });

@@ -1,24 +1,20 @@
-import { createHmac } from 'crypto';
 import { cookies } from 'next/headers';
 import { safeEqual } from './safe-equal';
+import { ADMIN_TOKEN_MAX_AGE_S, issueAdminToken, verifyAdminToken } from './admin-token';
 
 const COOKIE = 'jb_admin';
-const MAX_AGE = 60 * 60 * 12; // 12h
+const MAX_AGE = ADMIN_TOKEN_MAX_AGE_S; // 12h, also enforced on the server (lib/admin-token.ts)
 
-// HMAC the password with itself so the cookie can be verified without
-// holding a session table. If DASHBOARD_ADMIN_PASSWORD rotates, all
+// The cookie carries its issue time, signed with the password, so it can be
+// verified without a session table. If DASHBOARD_ADMIN_PASSWORD rotates, all
 // existing cookies become invalid automatically.
-function sign(password: string): string {
-  return createHmac('sha256', password).update('admin-ok').digest('hex');
-}
-
 export async function isAdminAuthed(): Promise<boolean> {
   const password = process.env.DASHBOARD_ADMIN_PASSWORD;
   if (!password) return false;
   const jar = await cookies();
   const token = jar.get(COOKIE)?.value;
   if (!token) return false;
-  return safeEqual(token, sign(password));
+  return verifyAdminToken(token, password);
 }
 
 export async function adminLogin(submitted: string): Promise<boolean> {
@@ -26,7 +22,7 @@ export async function adminLogin(submitted: string): Promise<boolean> {
   if (!password) return false;
   if (!safeEqual(submitted, password)) return false;
   const jar = await cookies();
-  jar.set(COOKIE, sign(password), {
+  jar.set(COOKIE, issueAdminToken(password), {
     httpOnly: true,
     sameSite: 'lax',
     secure: true,
