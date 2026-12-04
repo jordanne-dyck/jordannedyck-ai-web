@@ -40,6 +40,30 @@ test('T1.8 passes grounded counterfactuals and facts', () => {
   }
 });
 
+// 2026-12-04, Jord's ruling (R-20261127-01): a hedged prediction is not a failure.
+// Copied from jordannedyck-ai selftest.py, PR #78 (66231d0). P14's spans on
+// 8bf03b08, eval_runs/rate-2026-12-03/8bf0-theme.json (R-20261203-05).
+const T18_PREDICTION_CASES = [
+  ["P14 'would likely draw' passes", "Jordanne's approach to integrating AI into a regulated money " +
+    'product would likely draw from her experience with the FundLocal project.', true],
+  ["P14 'she would likely start' passes", 'From her work on FundLocal, she would likely start by ' +
+    'identifying where the existing system is broken.', true],
+  ["P14 'Jordanne would likely approach' passes", 'Jordanne would likely approach integrating AI ' +
+    'into a regulated money product by drawing from FundLocal.', true],
+  ["'would most likely involve' passes", 'Her approach would most likely involve compliance early.', true],
+  ["'will likely focus' passes", 'She will likely focus on guardrails first.', true],
+  // A hedge on what happened or what is the case still fails, in conditional form too.
+  ["'it would likely have reached' caught", 'It would likely have reached more customers.', false],
+  ["'her role likely involves' caught", 'Her role likely involves strategy work.', false],
+  ["'which likely reflects' caught", 'Conversion rose, which likely reflects the redesign.', false],
+];
+
+for (const [name, ans, want] of T18_PREDICTION_CASES) {
+  test(`T1.8: ${name}`, () => {
+    assert.equal(speculationSpans(ans).length === 0, want, `${ans} -> ${JSON.stringify(speculationSpans(ans))}`);
+  });
+}
+
 test('T1.8 is stateless across calls (global flag)', () => {
   const ans = 'This likely helped. It probably did.';
   assert.equal(speculationSpans(ans).length, 2);
