@@ -95,14 +95,21 @@ export function gapAdmitted(answer: string): boolean {
 // had fallen behind: it lacked "jordanne" and "her role", the would/will/is/was/
 // has/had group, the past-tense alternative (M10, 2026-11-06), "suggests
 // jordanne/she/her" and "which/this/that suggests" (R-20261117-07).
+// 2026-12-04: synced with backend PR #78 (66231d0). Jord's ruling R-20261127-01:
+// a hedged prediction is not a failure; a hedge on what happened or what is the
+// case still is. "she would likely start by…" and "would likely draw from…" pass
+// (P14, R-20261203-05); "would likely have reached" (a past claim in conditional
+// form) still fails.
 // Python's re.IGNORECASE is the 'i' flag; 'g' is for matchAll only.
 export const SPECULATION_RE = new RegExp(
   String.raw`\bsuggests?\s+(?:that\s+)?(?:jordanne|she|her)\b` +
     String.raw`|\b(?:which|this|that)\s+(?:also\s+)?suggests?\b` +
     String.raw`|` +
     String.raw`\b(?:jordanne|she|her work|her role|this role|the role|it|they|which|this)\s+` +
-    String.raw`(?:(?:would|will|is|was|has|had)\s+)?(?:most\s+)?(?:likely|probably|presumably)\b` +
-    String.raw`|\blikely (?:to )?(?:focus|involv|includ|cover|span|centr|draw|leverag|enta|requir|reflect)\w*` +
+    String.raw`(?:(?:(?:is|was|has|had)\s+)?(?:most\s+)?(?:likely|probably|presumably)\b` +
+    String.raw`|(?:would|will)\s+(?:most\s+)?(?:likely|probably|presumably)\s+have\b)` +
+    String.raw`|(?<!\bwould )(?<!\bwill )(?<!\bwould most )(?<!\bwill most )` +
+    String.raw`\blikely (?:to )?(?:focus|involv|includ|cover|span|centr|draw|leverag|enta|requir|reflect)\w*` +
     String.raw`|(?<!\bas )(?<!\bmore )(?<!\bmost )(?<!\bless )(?<!\bwould )(?<!\bwill )` +
     String.raw`\b(?:likely|probably|presumably)\s+(?:\w+ed|reached|drove|grew|made|had|led|won|built|brought` +
     String.raw`|saw|took|was|were|did)\b`,
