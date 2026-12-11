@@ -250,7 +250,7 @@ export function ConciergePanel({
             <>
               <div className="project-body">
                 <h3 id="concierge-title">Sent</h3>
-                <p className="sent" role="status">{REPLY_TIME} Her reply goes to {sent}.</p>
+                <p className="sent" role="status">{REPLY_TIME} Her reply will come from {EMAIL} to {sent}.</p>
               </div>
               <div className="project-foot concierge-foot">
                 <button type="button" className="send" onClick={onClose}>Back to jordbot</button>
