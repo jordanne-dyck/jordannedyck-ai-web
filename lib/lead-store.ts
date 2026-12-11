@@ -34,10 +34,12 @@ async function suspectedColumn(): Promise<boolean> {
 }
 
 // SQL that is TRUE for a suspected-bot lead, for a WHERE or a SELECT on `leads`.
+// With the column, the marker still counts: a lead trapped in the minutes
+// between the migration and this process noticing the column has only the
+// marker. Clearing a lead removes both.
 export async function suspectedBotSql(): Promise<string> {
-  return (await suspectedColumn())
-    ? 'suspected_bot'
-    : `COALESCE(notify_error = '${SUSPECTED_BOT_ERROR}', FALSE)`;
+  const marker = `COALESCE(notify_error = '${SUSPECTED_BOT_ERROR}', FALSE)`;
+  return (await suspectedColumn()) ? `(suspected_bot OR ${marker})` : marker;
 }
 
 export type InsertLeadResult =

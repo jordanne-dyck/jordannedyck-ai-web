@@ -223,6 +223,9 @@ data:
     -- /dashboard/admin/leads until Jordanne clears it. Before this column exists,
     -- lib/lead-store.ts recognises such a lead by notify_error = 'suspected_bot'.
     ALTER TABLE leads ADD COLUMN IF NOT EXISTS suspected_bot BOOLEAN NOT NULL DEFAULT FALSE;
+    -- Leads trapped before the column existed carry only the notify_error marker:
+    -- flag them. Safe to re-run: "Not a bot" overwrites the marker.
+    UPDATE leads SET suspected_bot = TRUE WHERE notify_error = 'suspected_bot' AND NOT suspected_bot;
 kind: ConfigMap
 metadata:
   name: postgres-schema
