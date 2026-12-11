@@ -197,10 +197,11 @@ export const SAMPLE_GAPS: SampleGap[] = [
 // people at example.com addresses. Shown permanently instead of real numbers
 // (decided 2026-11-07): it shows what is tracked and how, not results.
 const lead = (
-  r: Omit<LeadRow, 'status' | 'statusAt' | 'repliedAt' | 'edited' | 'notifiedAt' | 'notifyError'> & Partial<LeadRow>,
+  r: Omit<LeadRow, 'status' | 'statusAt' | 'repliedAt' | 'edited' | 'notifiedAt' | 'notifyError' | 'suspectedBot'> & Partial<LeadRow>,
 ): LeadRow => ({
   notifiedAt: r.createdAt,
   notifyError: null,
+  suspectedBot: false,
   status: 'new',
   statusAt: null,
   repliedAt: null,

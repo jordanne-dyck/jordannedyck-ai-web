@@ -213,3 +213,10 @@ CREATE INDEX IF NOT EXISTS idx_site_events_created_at
 -- The visitor who sent a lead (jb_sid), so the traffic dashboard can count
 -- conversions. NULL on leads from before 2026-11-16.
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS session_id TEXT;
+
+-- Suspected-bot leads (2026-12-11). TRUE when the form's hidden trap field
+-- (lib/leads.ts TRAP_FIELD) was filled. The lead is stored anyway, not emailed,
+-- left out of the limits and the pilot numbers, and listed apart in
+-- /dashboard/admin/leads until Jordanne clears it. Before this column exists,
+-- lib/lead-store.ts recognises such a lead by notify_error = 'suspected_bot'.
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS suspected_bot BOOLEAN NOT NULL DEFAULT FALSE;

@@ -35,6 +35,16 @@ export function isLeadId(id: unknown): id is string {
 export const LEADS_PER_VISITOR_PER_DAY = 3;
 export const LEADS_PER_EMAIL_PER_DAY = 3;
 export const LEADS_SITE_PER_DAY = 30;
+// Suspected-bot leads (the trap field filled) are left out of the three limits
+// above, so they never use up a person's allowance. This cap bounds them
+// instead: past it, a trapped request is answered {ok:true} and not stored.
+export const SUSPECTED_BOT_PER_DAY = 30;
+
+// The form's hidden bot-trap field, named so that browser autofill and password
+// managers don't recognise it. On 2026-12-11 a visitor's note was lost when,
+// most likely, autofill filled the old `website` field and the route dropped
+// the lead. That key is now ignored. app/components/Concierge.tsx reads this.
+export const TRAP_FIELD = 'hp_field';
 
 // The panel's message for a 429 from /api/lead, naming whose limit it is.
 // Unknown or missing: the general one.
@@ -69,16 +79,19 @@ export type LeadInput = {
   project: string | null;
   draftedBy: 'ai' | 'template' | 'blank' | null;
   edited: boolean;
+  // The trap field was filled. The lead is still stored, flagged, and not
+  // emailed until Jordanne clears it: nothing a person sends is dropped.
+  suspectedBot: boolean;
 };
 
-// `website` is a field hidden from people: a bot that fills every input fills
-// it too. Such a request is reported as `trap`, so the route can answer as if
-// it succeeded and store nothing.
+// A filled trap field (TRAP_FIELD) doesn't change the answer: the request is
+// checked like any other, so a bot can't tell the trap from the form.
 export function parseLeadInput(
   body: unknown,
-): { ok: true; lead: LeadInput } | { ok: false; reason: string; trap?: true } {
+): { ok: true; lead: LeadInput } | { ok: false; reason: string } {
   const b = (body ?? {}) as Record<string, unknown>;
-  if (typeof b.website === 'string' && b.website.trim()) return { ok: false, reason: 'trap', trap: true };
+  const trap = b[TRAP_FIELD];
+  const suspectedBot = typeof trap === 'string' && trap.trim() !== '';
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
   const name = str(b.name).replace(/\s+/g, ' ');
   const email = str(b.email).toLowerCase();
@@ -92,7 +105,7 @@ export function parseLeadInput(
   const draftedBy = b.draftedBy === 'ai' || b.draftedBy === 'template' || b.draftedBy === 'blank' ? b.draftedBy : null;
   return {
     ok: true,
-    lead: { name, email, note, purpose: typeof b.purpose === 'string' && /^[a-z]{1,20}$/.test(b.purpose) ? b.purpose : null, project, draftedBy, edited: b.edited === true },
+    lead: { name, email, note, purpose: typeof b.purpose === 'string' && /^[a-z]{1,20}$/.test(b.purpose) ? b.purpose : null, project, draftedBy, edited: b.edited === true, suspectedBot },
   };
 }
 
@@ -122,7 +135,15 @@ export type LeadRow = {
   // When the email to Jordanne went out (lib/notify.ts), and the latest send error.
   notifiedAt: string | null;
   notifyError: string | null;
+  // The trap field was filled (LeadInput.suspectedBot) and Jordanne hasn't cleared it.
+  suspectedBot: boolean;
 };
+
+// The notify_error a suspected-bot lead is stored with: no email went out, by
+// design. Until prod's migration adds leads.suspected_bot, it is also how such
+// a lead is recognised (lib/lead-store.ts). Clearing the lead sends the emails,
+// which overwrites it.
+export const SUSPECTED_BOT_ERROR = 'suspected_bot';
 
 export type LeadStats = { total: number; replied: number; medianReplyHours: number | null; conversations: number };
 

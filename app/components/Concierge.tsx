@@ -6,7 +6,7 @@ import type { Project } from '@/lib/projects';
 import {
   EMAIL, MAILTO_MAX, REPLY_TIME, mailtoHref, templateBrief, type Trigger, type Turn,
 } from '@/lib/concierge';
-import { LEAD_CONSENT, leadLimitMessage } from '@/lib/leads';
+import { LEAD_CONSENT, TRAP_FIELD, leadLimitMessage } from '@/lib/leads';
 
 // A blank the visitor hasn't filled in yet, like "[what you'd like to talk about]".
 const BLANK = /\[[^\]\n]+\]/;
@@ -58,6 +58,7 @@ export function ConciergePanel({
   const [drafting, setDrafting] = useState(hasChat);
   const [by, setBy] = useState<'ai' | 'template'>('template');
   const [copied, setCopied] = useState(false);
+  const [copiedAddress, setCopiedAddress] = useState(false);
   const [form, setForm] = useState(false);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState<string | null>(null);
@@ -132,7 +133,7 @@ export function ConciergePanel({
         body: JSON.stringify({
           name: data.get('name'),
           email,
-          website: data.get('website'),
+          [TRAP_FIELD]: data.get(TRAP_FIELD),
           note: brief,
           project: project?.slug,
           draftedBy: hasChat ? by : 'blank',
@@ -174,6 +175,19 @@ export function ConciergePanel({
     >
       {form ? 'Or send it from your own email' : 'Send by email →'}
     </a>
+  );
+
+  // The address as text, with a copy button, beside the mail link: on a
+  // computer with no mail app the link does nothing, and this still works
+  // (2026-12-11: a visitor clicked the mail link twice before using the form).
+  const copyAddress = () => {
+    navigator.clipboard?.writeText(EMAIL).then(() => {
+      setCopiedAddress(true);
+      track({ name: 'brief_sent', props: { channel: 'copy', edited } });
+    }, () => {});
+  };
+  const copyAddressButton = tooLong ? null : (
+    <button type="button" className="label" onClick={copyAddress}>{copiedAddress ? 'Copied' : 'Copy address'}</button>
   );
 
   const head = (
@@ -256,8 +270,21 @@ export function ConciergePanel({
                     <span className="label">Your email</span>
                     <input name="email" type="email" autoComplete="email" required maxLength={254} />
                   </label>
-                  {/* For bots only: hidden from people and screen readers. */}
-                  <input name="website" className="trap" tabIndex={-1} autoComplete="off" aria-hidden="true" />
+                  {/* For bots only: hidden from people and screen readers. A
+                      name autofill doesn't recognise, and marked for password
+                      managers to skip (lib/leads.ts TRAP_FIELD). */}
+                  <input
+                    name={TRAP_FIELD}
+                    type="text"
+                    className="trap"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    aria-hidden="true"
+                    data-1p-ignore=""
+                    data-lpignore="true"
+                    data-bwignore=""
+                    data-form-type="other"
+                  />
                 </div>
                 {!drafting && BLANK.test(brief) && (
                   <p className="hint">Your note still has [brackets]. Fill them in or delete them to send it.</p>
@@ -270,6 +297,8 @@ export function ConciergePanel({
                   {sending ? 'Sending…' : 'Send to Jordanne →'}
                 </button>
                 {mailto}
+                {copyAddressButton && <span className="label to">{EMAIL}</span>}
+                {copyAddressButton}
               </div>
             </form>
           ) : (
@@ -282,6 +311,7 @@ export function ConciergePanel({
               <div className="project-foot concierge-foot">
                 {mailto}
                 <span className="label to">To {EMAIL}</span>
+                {copyAddressButton}
               </div>
             </>
           )}

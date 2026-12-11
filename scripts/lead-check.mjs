@@ -43,10 +43,16 @@ if (sent.confirmed !== true) failures.push(`confirmation: not accepted (${sent.e
 const health = await fetch(`${base}/api/health?deep=1`, { headers }).then((r) => r.json()).catch(() => ({}));
 console.log('health.leads ->', health.leads);
 if (!health.leads) failures.push('health: no leads block (LEADS_ENABLED off, or the query failed)');
-else if (health.leads.unnotified > 0) failures.push(`health: ${health.leads.unnotified} real lead(s) not emailed to Jordanne`);
+else {
+  if (health.leads.unnotified > 0) failures.push(`health: ${health.leads.unnotified} real lead(s) not emailed to Jordanne`);
+  // Leads the bot trap caught (lib/leads.ts TRAP_FIELD), held back from email
+  // until cleared in /dashboard/admin/leads. Missing on a build before 2026-12-11.
+  if (typeof health.leads.suspectedBot24h !== 'number') failures.push('health: no suspectedBot24h (build before the trap fix?)');
+  else if (health.leads.suspectedBot24h > 0) failures.push(`health: ${health.leads.suspectedBot24h} suspected-bot lead(s) in 24 h, not emailed: check /dashboard/admin/leads`);
+}
 
 if (failures.length) {
   console.error('\nFAILED:\n- ' + failures.join('\n- '));
   process.exit(1);
 }
-console.log('\nOK: lead stored, both emails accepted by Mailgun, no real lead waiting unemailed.');
+console.log('\nOK: lead stored, both emails accepted by Mailgun, no real lead waiting unemailed, no suspected-bot lead held.');
