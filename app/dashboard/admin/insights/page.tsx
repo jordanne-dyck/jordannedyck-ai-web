@@ -16,6 +16,10 @@ export const dynamic = 'force-dynamic';
 const RANGES = { '7d': 7, '30d': 30, '90d': 90 } as const;
 type Range = keyof typeof RANGES;
 
+// Below this many judged turns the card shows counts, not a percentage, like
+// the traffic insights' 10-sample rule (lib/traffic-insights.ts).
+const MIN_JUDGED_FOR_RATE = 10;
+
 // The judge joins lead-in lines to the claim after them from this prod deploy
 // on (foldLeadIns in lib/classify.ts), so "grounded" reads higher after it.
 const JUDGE_FOLDS_LEAD_INS_FROM = '2026-10-30';
@@ -47,6 +51,14 @@ export default async function InsightsPage({
   const logLink = (extra: string) => `/dashboard/admin?range=${range}&${extra}`;
   const abuse = quality.labels;
   const votes = quality.labels.thumbs_up + quality.labels.thumbs_down;
+  // What the grounded figure is built on: every answered turn is in exactly one of these.
+  const judgedBase = [
+    `${judged} judged of ${quality.answered} answered`,
+    `${quality.fixedReplies} fixed ${quality.fixedReplies === 1 ? 'reply' : 'replies'} (not judged)`,
+    `${quality.skippedOther} skipped`,
+    `${quality.unjudged} unjudged`,
+    ...(quality.labelErrors ? [`${quality.labelErrors} label errors`] : []),
+  ].join(' · ');
 
   return (
     <AdminShell tab="insights">
@@ -71,8 +83,8 @@ export default async function InsightsPage({
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <Card
             label="Grounded (judge)"
-            value={pct(quality.judged.grounded, judged)}
-            hint={`${quality.judged.grounded} yes · ${quality.judged.partial} partly · ${quality.judged.notGrounded} no · ${judged} judged · lead-in lines judged with the next claim from ${JUDGE_FOLDS_LEAD_INS_FROM}, so not comparable across that date`}
+            value={judged >= MIN_JUDGED_FOR_RATE ? pct(quality.judged.grounded, judged) : `${quality.judged.grounded} of ${judged}`}
+            hint={`${judgedBase}. Of the judged: ${quality.judged.grounded} yes · ${quality.judged.partial} partly · ${quality.judged.notGrounded} no. Lead-in lines judged with the next claim from ${JUDGE_FOLDS_LEAD_INS_FROM}, so not comparable across that date`}
             href={logLink('label=not_grounded')}
           />
           <Card
@@ -129,7 +141,8 @@ export default async function InsightsPage({
         )}
         <p className="mt-2 text-xs text-zinc-500">
           Candidates only. A fix you accept becomes a named case in eval_set.json, added by hand.
-          Thresholds live in lib/thresholds.ts and are placeholders until set from real data.
+          Thresholds live in lib/thresholds.ts. The match cut-offs were set from prod&apos;s
+          similarity distribution on 2026-12-11; re-measure them after a re-embed.
         </p>
       </Section>
 
@@ -180,6 +193,7 @@ export default async function InsightsPage({
                   <th className="px-3 py-2">First seen</th>
                   <th className="px-3 py-2 text-right">Answered</th>
                   <th className="px-3 py-2 text-right">Gap declared</th>
+                  <th className="px-3 py-2 text-right">Judged</th>
                   <th className="px-3 py-2 text-right">Not grounded</th>
                 </tr>
               </thead>
@@ -191,7 +205,8 @@ export default async function InsightsPage({
                     <td className="px-3 py-2 text-xs text-zinc-400">{v.firstSeen}</td>
                     <td className="px-3 py-2 text-right text-xs">{v.answered}</td>
                     <td className="px-3 py-2 text-right text-xs">{pct(v.gapDeclaredRate, 1)}</td>
-                    <td className="px-3 py-2 text-right text-xs">{pct(v.notGroundedRate, 1)}</td>
+                    <td className="px-3 py-2 text-right text-xs">{v.judged}</td>
+                    <td className="px-3 py-2 text-right text-xs">{v.judged ? pct(v.notGroundedRate, 1) : '—'}</td>
                   </tr>
                 ))}
               </tbody>

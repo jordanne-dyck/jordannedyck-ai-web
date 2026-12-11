@@ -1,5 +1,6 @@
 import { pool } from './db';
 import { buildTrafficReport, type TrafficReport } from './traffic-report';
+import { suspectedBotSql } from './lead-store';
 
 const LIMIT = 100_000;
 
@@ -11,6 +12,8 @@ const LIMIT = 100_000;
 export async function getTrafficReport(days: number): Promise<{ report: TrafficReport } | { error: string }> {
   const since = `NOW() - INTERVAL '${days * 2} days'`;
   try {
+    // Leads the bot trap caught don't count as conversions until Jordanne clears them.
+    const suspect = await suspectedBotSql();
     const [views, events, owners, firstSeen, chats, leads] = await Promise.all([
       pool.query<{ at: Date; view_id: string; visitor_id: string; path: string; referrer_host: string | null; utm_source: string | null; device: string | null; engaged_ms: number | null }>(
         `SELECT created_at AS at, view_id, visitor_id, path, referrer_host, utm_source, device, engaged_ms
@@ -44,7 +47,7 @@ export async function getTrafficReport(days: number): Promise<{ report: TrafficR
       ),
       pool.query<{ at: Date; session_id: string | null }>(
         `SELECT created_at AS at, session_id FROM leads
-          WHERE created_at >= ${since} AND is_synthetic = FALSE`,
+          WHERE created_at >= ${since} AND is_synthetic = FALSE AND NOT ${suspect}`,
       ),
     ]);
     const owner = new Set(owners.rows.map((r) => r.visitor_id));

@@ -12,7 +12,12 @@ export const dynamic = 'force-dynamic';
 
 // The concierge pilot, phase 2 (lib/leads.ts). GET says whether the "Send to
 // Jordanne" form is on; POST {name, email, note, purpose?, project?,
-// draftedBy?, edited?, website?} stores the visitor's note as a lead.
+// draftedBy?, edited?, hp_field?} stores the visitor's note as a lead.
+//
+// hp_field is the hidden bot trap (lib/leads.ts TRAP_FIELD). A filled trap
+// still stores the lead, flagged suspected-bot, with no emails, for Jordanne
+// to clear in /dashboard/admin/leads. The answer is the same as for any lead,
+// so a bot learns nothing. Nothing a person sends is dropped.
 //
 // Off unless LEADS_ENABLED=1. Prod stays off until its retention CronJob
 // deletes leads after the 365 days the consent wording promises
@@ -39,9 +44,11 @@ export async function POST(req: NextRequest) {
 
   const body = await req.json().catch(() => null);
   const input = parseLeadInput(body);
-  // The bot trap answers like a success, so a bot learns nothing.
-  if (!input.ok && input.trap) return NextResponse.json({ ok: true });
   if (!input.ok) return NextResponse.json({ error: input.reason }, { status: 400 });
+  const trapped = input.lead.suspectedBot;
+  // One line per trapped request, never its content: /api/health?deep=1
+  // (leads.suspectedBot24h) and the admin Leads tab show the rest.
+  if (trapped) console.warn('Lead trapped');
 
   const lead = {
     ...input.lead,
@@ -53,6 +60,11 @@ export async function POST(req: NextRequest) {
   let id: string;
   try {
     const result = await insertLead(lead, hashIp(getClientIp(req)), { synthetic });
+    if (!result.ok && result.limit === 'suspected_bot') {
+      // Past the day's cap for suspected bots: answered like a success, not stored.
+      console.warn('Lead refused: limit', result.limit);
+      return NextResponse.json({ ok: true });
+    }
     if (!result.ok) {
       console.warn('Lead refused: limit', result.limit);
       // Which limit, so the panel can say whose it is (lib/leads.ts).
@@ -65,6 +77,10 @@ export async function POST(req: NextRequest) {
     console.error('Lead insert failed:', err instanceof Error ? err.name : 'unknown');
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
+
+  // Held back until Jordanne clears it ("Not a bot" in the admin Leads tab).
+  // insertLead stored it with notify_error 'suspected_bot'.
+  if (trapped) return NextResponse.json(synthetic ? { ok: true, id, suspectedBot: true } : { ok: true });
 
   let sent: NotifyResult = { notified: false, confirmed: false, error: 'record_failed' };
   try {

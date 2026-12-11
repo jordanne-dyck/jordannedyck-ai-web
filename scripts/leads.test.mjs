@@ -1,7 +1,7 @@
 // Unit tests for the concierge leads (lib/leads.ts): npm test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLeadInput, overLeadLimit, leadStats, isLeadStatus, isLeadId, MAX_NOTE, LEADS_SITE_PER_DAY, leadLimitMessage } from '../lib/leads.ts';
+import { parseLeadInput, overLeadLimit, leadStats, isLeadStatus, isLeadId, MAX_NOTE, LEADS_SITE_PER_DAY, leadLimitMessage, TRAP_FIELD } from '../lib/leads.ts';
 
 const good = { name: '  Ada   Lovelace ', email: ' Ada@Example.COM ', note: 'Hi Jordanne,\r\n\r\nA role I am hiring for.' };
 
@@ -16,6 +16,7 @@ test('a valid lead is trimmed and normalised', () => {
     project: 'ai-resume',
     draftedBy: 'ai',
     edited: true,
+    suspectedBot: false,
   });
 });
 
@@ -38,11 +39,32 @@ test('missing or malformed fields are refused', () => {
   }
 });
 
-test('the bot trap is reported, not stored', () => {
-  const r = parseLeadInput({ ...good, website: 'http://spam.example' });
+// 2026-12-11: a visitor's note was lost, most likely to autofill filling the
+// old `website` trap. A filled trap now flags the lead instead of dropping it.
+test('the bot trap flags the lead, and keeps it', () => {
+  assert.equal(TRAP_FIELD, 'hp_field');
+  const r = parseLeadInput({ ...good, [TRAP_FIELD]: 'http://spam.example' });
+  assert.equal(r.ok, true);
+  assert.equal(r.lead.suspectedBot, true);
+  assert.equal(r.lead.name, 'Ada Lovelace');
+  assert.equal(r.lead.note, 'Hi Jordanne,\n\nA role I am hiring for.');
+  for (const v of ['', '   ', undefined, 42]) {
+    const ok = parseLeadInput({ ...good, [TRAP_FIELD]: v });
+    assert.equal(ok.ok, true);
+    assert.equal(ok.lead.suspectedBot, false, `trap ${JSON.stringify(v)}`);
+  }
+});
+
+test('a trapped request is checked like any other', () => {
+  const r = parseLeadInput({ ...good, email: 'not-an-email', [TRAP_FIELD]: 'x' });
   assert.equal(r.ok, false);
-  assert.equal(r.trap, true);
-  assert.equal(parseLeadInput({ ...good, website: '' }).ok, true);
+  assert.equal(r.reason, 'email is not valid');
+});
+
+test('the old website key is ignored', () => {
+  const r = parseLeadInput({ ...good, website: 'https://example.com' });
+  assert.equal(r.ok, true);
+  assert.equal(r.lead.suspectedBot, false);
 });
 
 test('unknown optional fields are dropped, not trusted', () => {

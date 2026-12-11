@@ -53,6 +53,13 @@ new ApiCheck('abuse-thresholds', {
       // whose email to Jordanne didn't go out within 10 minutes. Before that,
       // prod's deep health has no leads block and this would fail.
       // AssertionBuilder.jsonBody('$.leads.unnotified').lessThan(1),
+      // A lead the bot trap caught in the last 24 hours (lib/leads.ts
+      // TRAP_FIELD): stored, but not emailed until Jordanne presses "Not a bot"
+      // in /dashboard/admin/leads, so each one may be a person waiting. Added
+      // 2026-12-11, after a visitor's note was lost to the trap. Add once a
+      // jordbot-web release with leads.suspectedBot24h is live in prod: before
+      // that the field is missing and this fails.
+      // AssertionBuilder.jsonBody('$.leads.suspectedBot24h').lessThan(1),
     ],
   },
 })

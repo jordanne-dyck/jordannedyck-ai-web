@@ -5,8 +5,10 @@ import { cookies } from 'next/headers';
 import { OWNER_COOKIE } from '@/lib/visit';
 import { redirect } from 'next/navigation';
 import { adminLogin, adminLogout, isAdminAuthed } from '@/lib/auth';
-import { setLeadStatus } from '@/lib/lead-store';
+import { clearSuspectedBot, recordNotify, setLeadStatus } from '@/lib/lead-store';
 import { isLeadId, isLeadStatus } from '@/lib/leads';
+import { purposeOf, REPLY_TIME } from '@/lib/concierge';
+import { notifyLead } from '@/lib/notify';
 import { claimLoginAttempt, currentIpHash, settleLoginAttempt } from '@/lib/admin-login-limit';
 
 export async function loginAction(formData: FormData) {
@@ -53,5 +55,24 @@ export async function setLeadStatusAction(formData: FormData) {
   const status = formData.get('status');
   if (!isLeadId(id) || !isLeadStatus(status)) return;
   await setLeadStatus(id, status);
+  revalidatePath('/dashboard/admin/leads');
+}
+
+// /dashboard/admin/leads: "Not a bot" on a lead the trap caught (lib/leads.ts
+// TRAP_FIELD). Clears the flag, then sends the two emails the route held back:
+// the copy to Jordanne and the visitor's confirmation.
+export async function clearSuspectedBotAction(formData: FormData) {
+  if (!(await isAdminAuthed())) redirect('/dashboard/admin');
+  const id = String(formData.get('id') ?? '');
+  if (!isLeadId(id)) return;
+  const lead = await clearSuspectedBot(id);
+  if (lead) {
+    const sent = await notifyLead(
+      { id, name: lead.name, email: lead.email, note: lead.note, purposeLabel: purposeOf(lead.purpose)?.label ?? null, project: lead.project },
+      { replyTime: REPLY_TIME, synthetic: false },
+    );
+    await recordNotify(id, sent);
+    if (sent.error) console.error('Lead notify failed:', id, sent.error);
+  }
   revalidatePath('/dashboard/admin/leads');
 }

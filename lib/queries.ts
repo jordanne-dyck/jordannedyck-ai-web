@@ -639,16 +639,31 @@ export async function getQuality24h(): Promise<Quality24h> {
 export type QualitySummary = {
   answered: number;
   judged: { grounded: number; partial: number; notGrounded: number };
+  // The answered turns the judge gave no verdict on, split by why. With the
+  // three verdicts above they add up to `answered`, so the card can say what
+  // its percentage is built on.
+  // Fixed replies (timeline lead, build story, fixed refusal): never judged, by design.
+  fixedReplies: number;
+  // Judge ran and skipped it (verdict 'skipped'), on a model answer.
+  skippedOther: number;
+  // No verdict because labelling failed (flags.labels_error).
+  labelErrors: number;
+  // No verdict and no error: not labelled (yet).
+  unjudged: number;
   gapDeclared: number;
   gapWithStrongMatch: number;
   firstPerson: number;
   labels: Record<LabelKey, number>;
 };
 
+const JUDGED_SQL = `flags->'judge'->>'verdict' IN ('grounded', 'partial', 'not_grounded')`;
+const FIXED_REPLY_SQL = `(flags ? 'timeline_lead' OR flags ? 'story_lead' OR flags ? 'fixed_refusal')`;
+
 export async function getQualitySummary(days = 30): Promise<QualitySummary> {
   const [{ rows }, labels] = await Promise.all([
     pool.query<{
       answered: string; grounded: string; partial: string; not_grounded: string;
+      fixed: string; skipped_other: string; label_errors: string; unjudged: string;
       gap: string; gap_strong: string; first_person: string;
     }>(
       `SELECT
@@ -656,6 +671,10 @@ export async function getQualitySummary(days = 30): Promise<QualitySummary> {
          COUNT(*) FILTER (WHERE flags->'judge'->>'verdict' = 'grounded')::TEXT AS grounded,
          COUNT(*) FILTER (WHERE flags->'judge'->>'verdict' = 'partial')::TEXT AS partial,
          COUNT(*) FILTER (WHERE flags->'judge'->>'verdict' = 'not_grounded')::TEXT AS not_grounded,
+         COUNT(*) FILTER (WHERE (${JUDGED_SQL}) IS NOT TRUE AND ${FIXED_REPLY_SQL})::TEXT AS fixed,
+         COUNT(*) FILTER (WHERE NOT ${FIXED_REPLY_SQL} AND flags->'judge'->>'verdict' = 'skipped')::TEXT AS skipped_other,
+         COUNT(*) FILTER (WHERE NOT ${FIXED_REPLY_SQL} AND NOT flags ? 'judge' AND flags ? 'labels_error')::TEXT AS label_errors,
+         COUNT(*) FILTER (WHERE NOT ${FIXED_REPLY_SQL} AND NOT flags ? 'judge' AND NOT flags ? 'labels_error')::TEXT AS unjudged,
          COUNT(*) FILTER (WHERE ${LABEL_BY_KEY.gap_declared.sql})::TEXT AS gap,
          COUNT(*) FILTER (WHERE ${GAP_ON_STRONG_MATCH_SQL})::TEXT AS gap_strong,
          COUNT(*) FILTER (WHERE ${LABEL_BY_KEY.first_person.sql})::TEXT AS first_person
@@ -672,6 +691,10 @@ export async function getQualitySummary(days = 30): Promise<QualitySummary> {
       partial: Number(r.partial),
       notGrounded: Number(r.not_grounded),
     },
+    fixedReplies: Number(r.fixed),
+    skippedOther: Number(r.skipped_other),
+    labelErrors: Number(r.label_errors),
+    unjudged: Number(r.unjudged),
     gapDeclared: Number(r.gap),
     gapWithStrongMatch: Number(r.gap_strong),
     firstPerson: Number(r.first_person),
@@ -993,6 +1016,9 @@ export type VersionQuality = {
   firstSeen: string;
   answered: number;
   gapDeclaredRate: number;
+  // The judged turns notGroundedRate is a share of, so a version with 2 is
+  // not read against one with 40.
+  judged: number;
   notGroundedRate: number;
 };
 
@@ -1019,6 +1045,7 @@ export async function getQualityByVersion(days = 90): Promise<VersionQuality[]> 
     firstSeen: r.first_seen.toISOString().slice(0, 10),
     answered: Number(r.answered),
     gapDeclaredRate: Number(r.answered) ? Number(r.gap) / Number(r.answered) : 0,
+    judged: Number(r.judged),
     notGroundedRate: Number(r.judged) ? Number(r.not_grounded) / Number(r.judged) : 0,
   }));
 }
